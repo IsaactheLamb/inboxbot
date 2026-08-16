@@ -1,0 +1,367 @@
+/* Colours come from Telegram's theme params so the board matches whatever
+   theme the user runs. The fallbacks keep it readable in a plain browser. */
+:root {
+  --bg: var(--tg-theme-secondary-bg-color, #f2f2f7);
+  --surface: var(--tg-theme-bg-color, #ffffff);
+  --text: var(--tg-theme-text-color, #14171a);
+  --muted: var(--tg-theme-hint-color, #8a8f98);
+  --accent: var(--tg-theme-button-color, #2f81f7);
+  --accent-text: var(--tg-theme-button-text-color, #ffffff);
+  --danger: var(--tg-theme-destructive-text-color, #e5484d);
+  --border: color-mix(in srgb, var(--muted) 26%, transparent);
+  --radius: 14px;
+  --gap: 12px;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* A `display` rule on a class beats the UA stylesheet's `[hidden]`, so state
+   this once rather than remembering it at every hideable element. */
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overscroll-behavior: none;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- top bar ---------- */
+
+.topbar {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+}
+
+.search {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 15px;
+  appearance: none;
+}
+
+.search:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* ---------- board ---------- */
+
+.board {
+  flex: 1 1 auto;
+  display: flex;
+  gap: var(--gap);
+  padding: 0 12px 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Mandatory snapping pulls the board straight back to the nearest column on
+   every programmatic scroll, which cancels the drag auto-scroll frame by
+   frame. Snapping is suspended for the length of a drag. */
+.board--dragging {
+  scroll-snap-type: none;
+}
+
+.column {
+  flex: 0 0 82%;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 10px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  scroll-snap-align: center;
+}
+
+/* Once there is room, show every column at once instead of snapping. */
+@media (min-width: 720px) {
+  .board {
+    scroll-snap-type: none;
+  }
+  .column {
+    flex: 1 1 0;
+    max-width: none;
+  }
+}
+
+.column--dropzone {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+
+.column__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 4px 10px;
+}
+
+.column__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.column__count {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.column__list {
+  flex: 1 1 auto;
+  min-height: 60px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 4px;
+}
+
+.column__empty {
+  margin: auto;
+  padding: 16px 8px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* ---------- cards ---------- */
+
+.card {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.card--placeholder {
+  opacity: 0.35;
+}
+
+.card--ghost {
+  position: fixed;
+  z-index: 50;
+  margin: 0;
+  pointer-events: none;
+  background: var(--surface);
+  box-shadow: 0 10px 26px rgb(0 0 0 / 0.22);
+  transform: rotate(1.2deg);
+}
+
+.card__grip {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  margin: -3px 0 0 -3px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: grab;
+  /* The grip is the only place a drag can start, so pointer events here must
+     not be swallowed by the browser's scrolling. Everywhere else keeps native
+     scroll. */
+  touch-action: none;
+}
+
+.card__grip:active {
+  cursor: grabbing;
+}
+
+.card__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.card__text--clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ---------- capture bar ---------- */
+
+.capture {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  padding: 8px 12px calc(8px + var(--safe-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.capture__input {
+  flex: 1 1 auto;
+  max-height: 120px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  resize: none;
+}
+
+.capture__submit,
+.btn {
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn--ghost {
+  background: transparent;
+  color: var(--muted);
+}
+
+.btn--danger {
+  background: transparent;
+  color: var(--danger);
+}
+
+.capture__submit:disabled {
+  opacity: 0.45;
+}
+
+/* ---------- sheet ---------- */
+
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: flex-end;
+}
+
+.sheet__scrim {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.42);
+}
+
+.sheet__panel {
+  position: relative;
+  width: 100%;
+  padding: 16px 16px calc(16px + var(--safe-bottom));
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--surface);
+  animation: rise 160ms ease-out;
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(14px);
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet__panel {
+    animation: none;
+  }
+}
+
+.sheet__text {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.sheet__meta {
+  padding: 8px 2px 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.sheet__moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 12px;
+}
+
+.chip {
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.chip[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.sheet__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ---------- toast ---------- */
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(76px + var(--safe-bottom));
+  z-index: 60;
+  transform: translateX(-50%);
+  max-width: 88vw;
+  padding: 9px 14px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.82);
+  color: #fff;
+  font-size: 13px;
+}

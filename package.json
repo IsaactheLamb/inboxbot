@@ -1,0 +1,21 @@
+{
+  "name": "inboxbot",
+  "version": "1.0.0",
+  "description": "Telegram bot inbox for stray thoughts, with a Mini App kanban board to sort them",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test \"test/**/*.test.js\""
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.0.3",
+    "dotenv": "^17.0.0",
+    "express": "^5.2.1",
+    "grammy": "^1.45.1"
+  }
+}

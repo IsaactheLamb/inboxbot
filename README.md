@@ -1,0 +1,134 @@
+# inboxbot
+
+A Telegram bot that acts as an inbox for stray thoughts, plus a Mini App kanban
+board for sorting them. You send the bot anything — a half-formed idea, a task,
+a link — and it lands in **Inbox**. When you have a minute, you tap the board
+open inside Telegram and drag things into **Next**, **Later** or **Done**.
+
+## Launching the Mini App from a chat
+
+There are four ways Telegram lets you open a Mini App. This project wires up
+the first two:
+
+| Method | Where it appears | Set up by |
+| --- | --- | --- |
+| **Menu button** | The ☰ button beside the message input | `setChatMenuButton`, called on startup in `src/bot.js` |
+| **Inline keyboard button** | An "Open board" button under any bot reply | `InlineKeyboard().webApp(...)` on every reply |
+| Reply keyboard button | A button on the custom keyboard | not used |
+| Direct link | `t.me/<bot>/<shortname>` | configure in @BotFather if you want a shareable link |
+
+The Mini App runs in a webview inside Telegram, so the board opens over the
+chat rather than in a browser.
+
+## A caveat worth knowing first
+
+**A bot cannot read your Telegram Saved Messages.** The Bot API only delivers
+messages that were sent to the bot itself. So if "my inbox" currently means
+Saved Messages, there is no API that lets this — or any bot — pull that history
+in. The design here works around it by making the bot chat *be* the inbox:
+pin it to the top of your chat list and send thoughts there instead.
+
+If you want your existing notes on the board, the practical routes are:
+
+- **Forward them.** Forwarded messages are captured like any other, so you can
+  bulk-forward from Saved Messages a screenful at a time.
+- **Bulk import.** Export the chat from Telegram Desktop
+  (Settings → Advanced → Export Telegram data, JSON) and insert the messages
+  straight into the `notes` table. There is no importer in the repo yet.
+
+## Setup
+
+### 1. Create the bot
+
+Talk to [@BotFather](https://t.me/BotFather): `/newbot`, follow the prompts,
+keep the token.
+
+### 2. Configure
+
+```sh
+cp .env.example .env   # then fill in BOT_TOKEN and WEBAPP_URL
+npm install
+```
+
+`WEBAPP_URL` must be **https**. Telegram will not open a plain-http Mini App,
+and it rejects self-signed certificates.
+
+### 3. Run
+
+```sh
+npm start
+```
+
+For local development you need a public https URL pointing at your local port.
+Any tunnel works — for example:
+
+```sh
+npx localtunnel --port 3000     # or: cloudflared tunnel --url http://localhost:3000
+```
+
+Paste the https URL it prints into `WEBAPP_URL` and restart. The menu button is
+re-registered on every startup, so the new URL takes effect immediately.
+
+To iterate on the board's CSS and layout in a normal browser, set
+`ALLOW_DEV_AUTH=1`. That makes the API skip signature checks and treat every
+request as `DEV_USER_ID`. **Never set it in production** — it removes all
+authentication.
+
+## How it fits together
+
+```
+Telegram ──▶ bot.js      captures messages as notes
+                │
+                ▼
+             db.js       SQLite: one `notes` table
+                ▲
+                │
+Mini App ──▶ server.js   REST API, auth on every request
+```
+
+- `src/auth.js` — verifies the `initData` blob Telegram hands the Mini App.
+  The check string is every field except `hash`, sorted and newline-joined,
+  HMAC'd with a key derived from the bot token. (`signature` stays *in* the
+  check string; it is stripped only by the Ed25519 third-party flow, which this
+  does not implement.) Stale `initData` is rejected after 24 hours, and the
+  comparison is timing-safe.
+- Every query is scoped to the `user_id` taken from the verified `initData`, so
+  a note id from another user's board returns 404 rather than data.
+- `src/db.js` orders cards by a `position` float. A move rewrites one row by
+  taking the midpoint between its new neighbours; when repeated halving runs out
+  of float precision, the column is renormalized back onto whole numbers.
+- The board renders from its own local order rather than the server's positions,
+  so a drag looks instant and never waits on the network. A failed request
+  refetches and puts the card back.
+
+Columns live in `COLUMNS` in `src/config.js`. Retitling one is free; changing an
+`id` needs a migration, since the id is what is stored on each note.
+
+## Board interactions
+
+- **Drag** a card by its ⠿ grip. Dragging near the left or right edge scrolls
+  the board to the neighbouring column.
+- **Tap** a card to edit its text, move it with the column chips, or delete it.
+- **Filter** with the search box. Dragging is disabled while a filter is active
+  — with cards hidden, the drop index would not match the real list — so use the
+  column chips instead.
+- **Add** a note from the board itself with the bar at the bottom.
+
+## Tests
+
+```sh
+npm test
+```
+
+Covers initData verification (tampering, expiry, a payload carrying
+`signature`), capture ordering, cross-column and within-column moves, position
+renormalization under repeated moves into the same gap, and isolation between
+two users.
+
+## Deploying
+
+Any host that gives you a persistent disk and an https endpoint works. Point
+`DATABASE_PATH` at the persistent volume, set `WEBAPP_URL` to the public origin,
+and leave `ALLOW_DEV_AUTH` unset. The bot uses long polling, so no inbound
+webhook is needed — only the Mini App's static files and API have to be
+reachable from the internet.
