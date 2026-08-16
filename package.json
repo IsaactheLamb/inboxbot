@@ -13,6 +13,7 @@
     "test": "node --test \"test/**/*.test.js\""
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.117.1",
     "better-sqlite3": "^13.0.3",
     "dotenv": "^17.0.0",
     "express": "^5.2.1",

@@ -8,10 +8,10 @@ const state = {
    *  is what the board renders from, so a drag never has to wait on a round
    *  trip to look right. */
   order: new Map(),
+  goals: [],
+  alignmentAvailable: false,
   filter: '',
   openNoteId: null,
-  /** Restored when the sheet closes, so keyboard focus never gets stranded. */
-  returnFocusTo: null,
 };
 
 const el = {
@@ -21,13 +21,25 @@ const el = {
   capture: document.getElementById('capture'),
   captureInput: document.getElementById('capture-input'),
   sheet: document.getElementById('sheet'),
-  sheetPanel: document.querySelector('.sheet__panel'),
   sheetText: document.getElementById('sheet-text'),
   sheetMeta: document.getElementById('sheet-meta'),
+  sheetAlignment: document.getElementById('sheet-alignment'),
   sheetMoves: document.getElementById('sheet-moves'),
   sheetSave: document.getElementById('sheet-save'),
   sheetDelete: document.getElementById('sheet-delete'),
+  goalsOpen: document.getElementById('goals-open'),
+  goalsSheet: document.getElementById('goals-sheet'),
+  goalsList: document.getElementById('goals-list'),
+  goalForm: document.getElementById('goal-form'),
+  goalInput: document.getElementById('goal-input'),
+  alignmentCheck: document.getElementById('alignment-check'),
   toast: document.getElementById('toast'),
+};
+
+const VERDICT_LABELS = {
+  supports: 'Supports a goal',
+  neutral: 'Neutral',
+  conflicts: 'Pulls away from a goal',
 };
 
 const GRIP_ICON = `<svg viewBox="0 0 14 14" aria-hidden="true" focusable="false">
@@ -58,6 +70,8 @@ async function api(path, options = {}) {
 
 function loadBoard(payload) {
   state.columns = payload.columns;
+  state.goals = payload.goals ?? [];
+  state.alignmentAvailable = Boolean(payload.alignmentAvailable);
   state.notes = new Map(payload.notes.map((note) => [note.id, note]));
   state.order = new Map(state.columns.map((column) => [column.id, []]));
   for (const note of [...payload.notes].sort((a, b) => a.position - b.position)) {
@@ -162,14 +176,36 @@ function renderCard(note, staggerIndex) {
   const text = document.createElement('p');
   text.className = 'card__text';
   text.textContent = note.text;
+  const meta = document.createElement('div');
+  meta.className = 'card__meta';
   const time = document.createElement('time');
   time.className = 'card__time';
   time.dateTime = new Date(note.createdAt).toISOString();
   time.textContent = relativeTime(note.createdAt);
-  body.append(text, time);
+  meta.append(time);
+  // Only the decisive verdicts get a badge; neutral stays quiet so the board
+  // doesn't turn into a wall of markers.
+  if (note.alignment && note.alignment.verdict !== 'neutral') {
+    meta.append(renderBadge(note.alignment));
+  }
+  body.append(text, meta);
 
   card.append(grip, body);
   return card;
+}
+
+function renderBadge(alignment) {
+  const badge = document.createElement('span');
+  const supports = alignment.verdict === 'supports';
+  badge.className = `badge badge--${alignment.verdict}`;
+  // Shape + text distinguish the verdicts, not colour alone.
+  badge.innerHTML = supports
+    ? `<svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 6.5 5 9l4.5-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+    : `<svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 2v5M6 9.5v.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+  badge.append(supports ? 'goal' : 'off-goal');
+  badge.title = alignment.reason ?? '';
+  badge.setAttribute('aria-label', `${VERDICT_LABELS[alignment.verdict]}. ${alignment.reason ?? ''}`);
+  return badge;
 }
 
 /* ----------------------------------------------------------- drag (pointer) */
@@ -352,73 +388,48 @@ function applyLocalMove(id, fromColumn, toColumn, index) {
   state.notes.get(id).column = toColumn;
 }
 
-/* ---------------------------------------------------------------- sheet */
+/* -------------------------------------------------------------- dialogs */
 
-el.board.addEventListener('click', (event) => {
-  const card = event.target.closest('.card');
-  if (!card || event.target.closest('.card__grip')) return;
-  openSheet(Number(card.dataset.id), card);
-});
+/** One dialog at a time; Escape, the scrim, and Telegram's Back all close it. */
+let activeDialog = null;
 
-el.board.addEventListener('keydown', (event) => {
-  const card = event.target.closest('.card');
-  if (!card || event.target.closest('.card__grip')) return;
-  if (event.key !== 'Enter' && event.key !== ' ') return;
-  event.preventDefault();
-  openSheet(Number(card.dataset.id), card);
-});
-
-function openSheet(id, source) {
-  const note = state.notes.get(id);
-  if (!note) return;
-  state.openNoteId = id;
-  state.returnFocusTo = source ?? null;
-
-  el.sheetText.value = note.text;
-  el.sheetMeta.textContent = `Captured ${formatDate(note.createdAt)}`;
-  el.sheetMoves.replaceChildren(
-    ...state.columns.map((column) => {
-      const chip = document.createElement('button');
-      chip.className = 'chip';
-      chip.type = 'button';
-      chip.textContent = column.title;
-      chip.setAttribute('aria-pressed', String(column.id === note.column));
-      chip.addEventListener('click', () => moveTo(id, column.id));
-      return chip;
-    }),
-  );
-
-  el.sheet.hidden = false;
+function openDialog(root, focusTarget) {
+  if (activeDialog) closeDialog();
+  activeDialog = { root, returnFocusTo: document.activeElement };
+  root.hidden = false;
   tg?.BackButton?.show();
-  el.sheetText.focus();
+  focusTarget?.focus();
 }
 
-function closeSheet() {
-  if (el.sheet.hidden) return;
-  el.sheet.hidden = true;
-  state.openNoteId = null;
+function closeDialog() {
+  if (!activeDialog) return;
+  const { root, returnFocusTo } = activeDialog;
+  activeDialog = null;
+  root.hidden = true;
+  if (root === el.sheet) state.openNoteId = null;
   tg?.BackButton?.hide();
-  state.returnFocusTo?.isConnected
-    ? state.returnFocusTo.focus()
-    : el.board.querySelector('.card')?.focus();
-  state.returnFocusTo = null;
+  if (returnFocusTo?.isConnected) returnFocusTo.focus();
+  else el.board.querySelector('.card')?.focus();
 }
 
-el.sheet.addEventListener('click', (event) => {
-  if (event.target.hasAttribute('data-close')) closeSheet();
-});
+for (const root of [document.getElementById('sheet'), document.getElementById('goals-sheet')]) {
+  root.addEventListener('click', (event) => {
+    if (event.target.hasAttribute('data-close')) closeDialog();
+  });
+}
 
-// Escape closes; Tab is trapped inside the panel while it is open.
+// Escape closes; Tab is trapped inside the open panel.
 document.addEventListener('keydown', (event) => {
-  if (el.sheet.hidden) return;
+  if (!activeDialog) return;
   if (event.key === 'Escape') {
     event.preventDefault();
-    closeSheet();
+    closeDialog();
     return;
   }
   if (event.key !== 'Tab') return;
 
-  const focusable = [...el.sheetPanel.querySelectorAll('button, textarea, [href], input')].filter(
+  const panel = activeDialog.root.querySelector('.sheet__panel');
+  const focusable = [...panel.querySelectorAll('button, textarea, [href], input')].filter(
     (node) => !node.disabled && node.offsetParent !== null,
   );
   if (focusable.length === 0) return;
@@ -432,6 +443,59 @@ document.addEventListener('keydown', (event) => {
     first.focus();
   }
 });
+
+/* ------------------------------------------------------------ note sheet */
+
+el.board.addEventListener('click', (event) => {
+  const card = event.target.closest('.card');
+  if (!card || event.target.closest('.card__grip')) return;
+  openSheet(Number(card.dataset.id));
+});
+
+el.board.addEventListener('keydown', (event) => {
+  const card = event.target.closest('.card');
+  if (!card || event.target.closest('.card__grip')) return;
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  openSheet(Number(card.dataset.id));
+});
+
+function openSheet(id) {
+  const note = state.notes.get(id);
+  if (!note) return;
+  state.openNoteId = id;
+
+  el.sheetText.value = note.text;
+  el.sheetMeta.textContent = `Captured ${formatDate(note.createdAt)}`;
+
+  if (note.alignment) {
+    const goal = state.goals.find((g) => g.id === note.alignment.goalId);
+    const parts = [`${VERDICT_LABELS[note.alignment.verdict]}.`];
+    if (note.alignment.reason) parts.push(note.alignment.reason);
+    if (goal) parts.push(`(Goal: ${goal.text})`);
+    el.sheetAlignment.textContent = parts.join(' ');
+    el.sheetAlignment.dataset.verdict = note.alignment.verdict;
+    el.sheetAlignment.hidden = false;
+  } else {
+    el.sheetAlignment.hidden = true;
+  }
+
+  el.sheetMoves.replaceChildren(
+    ...state.columns.map((column) => {
+      const chip = document.createElement('button');
+      chip.className = 'chip';
+      chip.type = 'button';
+      chip.textContent = column.title;
+      chip.setAttribute('aria-pressed', String(column.id === note.column));
+      chip.addEventListener('click', () => moveTo(id, column.id));
+      return chip;
+    }),
+  );
+
+  openDialog(el.sheet, el.sheetText);
+}
+
+const closeSheet = closeDialog;
 
 async function moveTo(id, column) {
   const note = state.notes.get(id);
@@ -480,6 +544,108 @@ function confirmDelete() {
   }
   return Promise.resolve(window.confirm('Delete this note?'));
 }
+
+/* ---------------------------------------------------------------- goals */
+
+el.goalsOpen.addEventListener('click', () => {
+  renderGoals();
+  openDialog(el.goalsSheet, el.goalInput);
+});
+
+function renderGoals() {
+  if (state.goals.length === 0) {
+    const empty = document.createElement('li');
+    empty.className = 'goals__empty';
+    empty.textContent = 'No goals yet — add what you actually want to achieve.';
+    el.goalsList.replaceChildren(empty);
+  } else {
+    el.goalsList.replaceChildren(
+      ...state.goals.map((goal) => {
+        const item = document.createElement('li');
+        item.className = 'goals__item';
+        const text = document.createElement('span');
+        text.className = 'goals__text';
+        text.textContent = goal.text;
+        const remove = document.createElement('button');
+        remove.className = 'goals__remove';
+        remove.type = 'button';
+        remove.setAttribute('aria-label', `Delete goal: ${goal.text}`);
+        remove.innerHTML = `<svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+        remove.addEventListener('click', () => removeGoal(goal.id));
+        item.append(text, remove);
+        return item;
+      }),
+    );
+  }
+  el.alignmentCheck.disabled = state.goals.length === 0;
+  el.alignmentCheck.title = state.alignmentAvailable
+    ? ''
+    : 'Not configured on the server (needs an API key)';
+}
+
+el.goalForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const text = el.goalInput.value.trim();
+  if (!text) return;
+  el.goalInput.value = '';
+  try {
+    const goal = await api('/goals', { method: 'POST', body: JSON.stringify({ text }) });
+    state.goals.push(goal);
+    renderGoals();
+    // A new goal makes every stored verdict stale server-side; drop the
+    // badges locally too so the board never shows judgments against old goals.
+    await refresh();
+  } catch (error) {
+    toast(error.message);
+    el.goalInput.value = text;
+  }
+});
+
+async function removeGoal(id) {
+  try {
+    await api(`/goals/${id}`, { method: 'DELETE' });
+    state.goals = state.goals.filter((goal) => goal.id !== id);
+    renderGoals();
+    await refresh();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+el.alignmentCheck.addEventListener('click', async () => {
+  const button = el.alignmentCheck;
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Checking…';
+  try {
+    // Batches are capped server-side; keep going until nothing is stale.
+    let result;
+    do {
+      result = await api('/alignment/check', { method: 'POST' });
+    } while (result.remaining > 0);
+
+    loadBoard({
+      columns: state.columns,
+      notes: result.notes,
+      goals: state.goals,
+      alignmentAvailable: state.alignmentAvailable,
+    });
+    render();
+    closeDialog();
+
+    const counts = { supports: 0, neutral: 0, conflicts: 0 };
+    for (const note of result.notes) if (note.alignment) counts[note.alignment.verdict] += 1;
+    const summary = `${counts.supports} support your goals · ${counts.conflicts} pull away · ${counts.neutral} neutral`;
+    toast(summary);
+    announce(summary);
+    haptic((h) => h.notificationOccurred('success'));
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    button.disabled = state.goals.length === 0;
+    button.textContent = label;
+  }
+});
 
 /* -------------------------------------------------------------- capture */
 

@@ -17,6 +17,13 @@
         </svg>
         <input id="search" class="search__input" type="search" placeholder="Filter notes" autocomplete="off" enterkeyhint="search" aria-label="Filter notes" />
       </label>
+      <button id="goals-open" class="icon-btn" type="button" aria-label="Goals">
+        <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+          <circle cx="10" cy="10" r="7.25" fill="none" stroke="currentColor" stroke-width="1.8" />
+          <circle cx="10" cy="10" r="3.75" fill="none" stroke="currentColor" stroke-width="1.8" />
+          <circle cx="10" cy="10" r="1.1" fill="currentColor" />
+        </svg>
+      </button>
     </header>
 
     <main id="board" class="board"></main>
@@ -40,12 +47,35 @@
         <h2 id="sheet-title" class="visually-hidden">Edit note</h2>
         <textarea id="sheet-text" class="sheet__text" rows="4" aria-label="Note text"></textarea>
         <p class="sheet__meta" id="sheet-meta"></p>
+        <p class="sheet__alignment" id="sheet-alignment" hidden></p>
         <div class="sheet__moves" id="sheet-moves" role="group" aria-label="Move to column"></div>
         <div class="sheet__actions">
           <button class="btn btn--danger" type="button" id="sheet-delete">Delete</button>
           <span class="sheet__spacer"></span>
           <button class="btn btn--ghost" type="button" data-close>Cancel</button>
           <button class="btn btn--primary" type="button" id="sheet-save">Save</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="goals-sheet" class="sheet" hidden>
+      <div class="sheet__scrim" data-close></div>
+      <div class="sheet__panel" role="dialog" aria-modal="true" aria-labelledby="goals-title">
+        <div class="sheet__grabber" aria-hidden="true"></div>
+        <h2 id="goals-title" class="sheet__title">Goals</h2>
+        <p class="sheet__hint">
+          What are you actually trying to achieve? The check marks each idea as supporting a goal,
+          neutral, or pulling you away from one.
+        </p>
+        <ul id="goals-list" class="goals"></ul>
+        <form id="goal-form" class="goal-form">
+          <input id="goal-input" class="goal-form__input" type="text" placeholder="Add a goal" maxlength="300" autocomplete="off" aria-label="New goal" />
+          <button class="btn btn--ghost" type="submit">Add</button>
+        </form>
+        <div class="sheet__actions">
+          <button class="btn btn--ghost" type="button" data-close>Close</button>
+          <span class="sheet__spacer"></span>
+          <button class="btn btn--primary" type="button" id="alignment-check">Check alignment</button>
         </div>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
@@ -24,7 +25,30 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_notes_board
     ON notes (user_id, column_id, position);
+
+  CREATE TABLE IF NOT EXISTS goals (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL,
+    text        TEXT    NOT NULL,
+    created_at  INTEGER NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_goals_user ON goals (user_id, id);
 `);
+
+// Alignment columns arrived after the first release; add them to existing
+// databases in place.
+{
+  const noteColumns = new Set(db.prepare(`PRAGMA table_info(notes)`).all().map((c) => c.name));
+  if (!noteColumns.has('alignment_verdict')) {
+    db.exec(`
+      ALTER TABLE notes ADD COLUMN alignment_verdict TEXT;
+      ALTER TABLE notes ADD COLUMN alignment_reason  TEXT;
+      ALTER TABLE notes ADD COLUMN alignment_goal_id INTEGER;
+      ALTER TABLE notes ADD COLUMN alignment_hash    TEXT;
+    `);
+  }
+}
 
 const now = () => Date.now();
 
@@ -37,7 +61,8 @@ const MIN_GAP = 0.0001;
 
 const stmt = {
   listByUser: db.prepare(
-    `SELECT id, text, column_id, position, created_at, updated_at
+    `SELECT id, text, column_id, position, created_at, updated_at,
+            alignment_verdict, alignment_reason, alignment_goal_id, alignment_hash
        FROM notes WHERE user_id = ? ORDER BY column_id, position ASC`,
   ),
   getById: db.prepare(`SELECT * FROM notes WHERE id = ? AND user_id = ?`),
@@ -61,6 +86,17 @@ const stmt = {
   countByColumn: db.prepare(
     `SELECT column_id, COUNT(*) AS count FROM notes WHERE user_id = ? GROUP BY column_id`,
   ),
+  listGoals: db.prepare(
+    `SELECT id, text, created_at FROM goals WHERE user_id = ? ORDER BY id ASC`,
+  ),
+  insertGoal: db.prepare(
+    `INSERT INTO goals (user_id, text, created_at) VALUES (?, ?, ?)`,
+  ),
+  removeGoal: db.prepare(`DELETE FROM goals WHERE id = ? AND user_id = ?`),
+  saveAlignment: db.prepare(
+    `UPDATE notes SET alignment_verdict = ?, alignment_reason = ?, alignment_goal_id = ?, alignment_hash = ?
+      WHERE id = ? AND user_id = ?`,
+  ),
 };
 
 function renormalize(userId, columnId) {
@@ -76,12 +112,13 @@ function renormalize(userId, columnId) {
 }
 
 export function listNotes(userId) {
-  return stmt.listByUser.all(userId).map(toApi);
+  const fingerprint = goalsFingerprint(userId);
+  return stmt.listByUser.all(userId).map((row) => toApi(row, fingerprint));
 }
 
 export function getNote(userId, id) {
   const row = stmt.getById.get(id, userId);
-  return row ? toApi(row) : null;
+  return row ? toApi(row, goalsFingerprint(userId)) : null;
 }
 
 export function createNote(userId, text, { source = 'telegram', messageId = null, columnId = DEFAULT_COLUMN } = {}) {
@@ -145,7 +182,73 @@ export function countsByColumn(userId) {
   return out;
 }
 
-function toApi(row) {
+/* ------------------------------------------------------------- goals */
+
+export function listGoals(userId) {
+  return stmt.listGoals.all(userId).map((row) => ({
+    id: row.id,
+    text: row.text,
+    createdAt: row.created_at,
+  }));
+}
+
+export function createGoal(userId, text) {
+  const info = stmt.insertGoal.run(userId, text, now());
+  return { id: Number(info.lastInsertRowid), text, createdAt: now() };
+}
+
+export function deleteGoal(userId, id) {
+  return stmt.removeGoal.run(id, userId).changes > 0;
+}
+
+/* --------------------------------------------------------- alignment */
+
+/**
+ * A verdict is only valid against the exact note text and goal set it was
+ * computed for. Both are folded into a hash stored on the note; editing the
+ * note or changing any goal makes the stored hash stale, so the verdict
+ * silently disappears from the API until the next check re-derives it.
+ */
+export function goalsFingerprint(userId) {
+  const goals = stmt.listGoals.all(userId).map((goal) => [goal.id, goal.text]);
+  return crypto.createHash('sha256').update(JSON.stringify(goals)).digest('hex');
+}
+
+function alignmentHash(text, fingerprint) {
+  return crypto.createHash('sha256').update(`${fingerprint}\n${text}`).digest('hex');
+}
+
+/** Notes whose stored verdict is missing or stale for the current goal set. */
+export function notesNeedingAlignment(userId) {
+  const fingerprint = goalsFingerprint(userId);
+  return stmt.listByUser
+    .all(userId)
+    .filter((row) => row.alignment_hash !== alignmentHash(row.text, fingerprint))
+    .map((row) => ({ id: row.id, text: row.text }));
+}
+
+export function saveAlignments(userId, evaluations) {
+  const fingerprint = goalsFingerprint(userId);
+  const write = db.transaction(() => {
+    for (const evaluation of evaluations) {
+      const row = stmt.getById.get(evaluation.id, userId);
+      if (!row) continue;
+      stmt.saveAlignment.run(
+        evaluation.verdict,
+        evaluation.reason,
+        evaluation.goalId,
+        alignmentHash(row.text, fingerprint),
+        evaluation.id,
+        userId,
+      );
+    }
+  });
+  write();
+}
+
+function toApi(row, fingerprint) {
+  const fresh =
+    row.alignment_verdict && row.alignment_hash === alignmentHash(row.text, fingerprint);
   return {
     id: row.id,
     text: row.text,
@@ -153,5 +256,12 @@ function toApi(row) {
     position: row.position,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    alignment: fresh
+      ? {
+          verdict: row.alignment_verdict,
+          reason: row.alignment_reason,
+          goalId: row.alignment_goal_id,
+        }
+      : null,
   };
 }

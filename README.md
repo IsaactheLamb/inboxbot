@@ -5,6 +5,11 @@ board for sorting them. You send the bot anything — a half-formed idea, a task
 a link — and it lands in **Inbox**. When you have a minute, you tap the board
 open inside Telegram and drag things into **Next**, **Later** or **Done**.
 
+It can also judge your ideas against your **goals**: tell the bot what you're
+actually trying to achieve, run a check from the board, and every note gets
+marked as supporting a goal, neutral, or pulling you away from one — so the
+shiny new side project gets called what it is before it eats your month.
+
 ## Launching the Mini App from a chat
 
 There are four ways Telegram lets you open a Mini App. This project wires up
@@ -119,6 +124,38 @@ Columns live in `COLUMNS` in `src/config.js`. Retitling one is free; changing an
   column chips instead.
 - **Add** a note from the board itself with the bar at the bottom.
 
+## Goal alignment
+
+Powered by the Claude API; optional — everything else works without it.
+
+**Setup:** put an `ANTHROPIC_API_KEY` in `.env` (get one at
+[console.anthropic.com](https://console.anthropic.com)). Restart. Without a key
+the board shows the goals UI but the check reports it isn't configured.
+
+**Defining goals:** the ◎ button on the board opens the goals sheet
+(add/remove, up to 10 — fewer, sharper goals judge better), or `/goal <text>`
+in chat. `/goals` lists them.
+
+**Checking:** "Check alignment" sends your goals plus every unchecked note to
+`claude-opus-5` in one batched request, constrained to a JSON schema
+(structured outputs), and stores a verdict per note:
+
+- **supports** — acting on it advances a goal → blue `✓ goal` badge
+- **conflicts** — it pulls time or attention away from a goal → red `! off-goal` badge
+- **neutral** — unrelated but harmless (most life admin) → no badge, keeps the board quiet
+
+Tap a note to see the one-line reason and which goal it relates to.
+
+**Caching:** each verdict is stored against a hash of the note text plus the
+full goal set. Editing a note or changing any goal makes the affected verdicts
+stale — they disappear from the board immediately (never showing a judgment
+against goals that no longer exist) and only the stale notes are re-evaluated
+on the next check. Re-running a check with nothing stale makes no API call.
+
+Batches are capped at 40 notes per request; the client loops until nothing is
+stale. Checks run on demand, not on capture, so sending the bot a thought never
+costs a token.
+
 ## Design notes
 
 The interface follows the `modern-web-design` skill
@@ -153,8 +190,10 @@ npm test
 
 Covers initData verification (tampering, expiry, a payload carrying
 `signature`), capture ordering, cross-column and within-column moves, position
-renormalization under repeated moves into the same gap, and isolation between
-two users.
+renormalization under repeated moves into the same gap, isolation between two
+users, goals CRUD, and the alignment flow with an injected fake evaluator —
+verdict storage, cache hits, per-note invalidation on edit, full invalidation
+on goal changes, and the unconfigured 503 path. No test touches the real API.
 
 ## Deploying
 

@@ -1,6 +1,6 @@
 import { Bot, InlineKeyboard } from 'grammy';
 import { COLUMNS, config } from './config.js';
-import { countsByColumn, createNote, listNotes } from './db.js';
+import { countsByColumn, createGoal, createNote, listGoals, listNotes } from './db.js';
 
 const openBoard = () => new InlineKeyboard().webApp('Open board', config.webappUrl);
 
@@ -16,7 +16,10 @@ export function createBot() {
           'It lands in the Inbox column. When you have a minute, open the board and drag things ' +
           'into Next, Later or Done.',
         '',
-        'Commands: /board to open it, /recent to see the last few captures.',
+        'Tell me your goals with /goal (e.g. "/goal finish the album by December") and the board ' +
+          'can judge each idea against them — does it support what you want, or pull you away from it?',
+        '',
+        'Commands: /board to open it, /goals to see your goals, /recent for the last few captures.',
       ].join('\n'),
       { reply_markup: openBoard() },
     );
@@ -26,6 +29,27 @@ export function createBot() {
     const counts = countsByColumn(ctx.from.id);
     const summary = COLUMNS.map((column) => `${column.title} ${counts[column.id] ?? 0}`).join('  ·  ');
     await ctx.reply(summary, { reply_markup: openBoard() });
+  });
+
+  bot.command('goal', async (ctx) => {
+    const text = ctx.match?.trim();
+    if (!text) {
+      return ctx.reply('Usage: /goal <what you want to achieve>\ne.g. /goal finish the album by December');
+    }
+    createGoal(ctx.from.id, text.slice(0, 300));
+    const goals = listGoals(ctx.from.id);
+    await ctx.reply(`Goal saved (${goals.length} total). Run a check from the board to see which ideas support or fight your goals.`, {
+      reply_markup: openBoard(),
+    });
+  });
+
+  bot.command('goals', async (ctx) => {
+    const goals = listGoals(ctx.from.id);
+    if (goals.length === 0) {
+      return ctx.reply('No goals yet. Add one with /goal <text> — the board can then judge each idea against them.');
+    }
+    const lines = goals.map((goal, index) => `${index + 1}. ${goal.text}`);
+    await ctx.reply(`Your goals:\n${lines.join('\n')}`, { reply_markup: openBoard() });
   });
 
   bot.command('recent', async (ctx) => {
@@ -69,6 +93,8 @@ export async function installMenuButton(bot) {
 export async function installCommands(bot) {
   await bot.api.setMyCommands([
     { command: 'board', description: 'Open the kanban board' },
+    { command: 'goal', description: 'Add a goal to judge ideas against' },
+    { command: 'goals', description: 'List your goals' },
     { command: 'recent', description: 'Show recent captures' },
     { command: 'start', description: 'How this works' },
   ]);
