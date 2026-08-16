@@ -106,13 +106,44 @@ Columns live in `COLUMNS` in `src/config.js`. Retitling one is free; changing an
 
 ## Board interactions
 
-- **Drag** a card by its ⠿ grip. Dragging near the left or right edge scrolls
-  the board to the neighbouring column.
-- **Tap** a card to edit its text, move it with the column chips, or delete it.
-- **Filter** with the search box. Dragging is disabled while a filter is active
-  — with cards hidden, the drop index would not match the real list — so use the
+- **Drag** a card by its grip. Dragging near the left or right edge scrolls the
+  board to the neighbouring column.
+- **Keyboard**: focus a grip and use the arrow keys — left/right move the card
+  between columns, up/down reorder it within one. Focus follows the card, and
+  the move is announced to screen readers.
+- **Tap** a card (or press Enter on it) to edit its text, move it with the
+  column chips, or delete it. Escape closes the sheet and returns focus to the
+  card it came from.
+- **Filter** with the search box. Moving is disabled while a filter is active —
+  with cards hidden, the drop index would not match the real list — so use the
   column chips instead.
 - **Add** a note from the board itself with the bar at the bottom.
+
+## Design notes
+
+The interface follows the `modern-web-design` skill
+([freshtechbro/claudedesignskills](https://github.com/freshtechbro/claudedesignskills)),
+applied to the parts that fit a Mini App:
+
+- **Tokens** for fluid type (`clamp()`), spacing, motion and elevation, layered
+  on top of Telegram's `--tg-theme-*` variables so the board still inherits the
+  user's theme rather than imposing its own palette.
+- **Micro-interactions** confined to feedback: press states scale to 0.95, cards
+  lift on hover, the drag ghost rides on `translate3d` with `will-change` set
+  only while a drag is live.
+- **Skeleton screens** on first paint instead of an empty frame.
+- **Accessibility**: `:focus-visible` rings, 44px minimum touch targets, a
+  focus-trapped dialog with Escape and focus restoration, an `aria-live` region
+  for moves, and a `prefers-reduced-motion` block that strips animation
+  wholesale — none of it carries meaning.
+- **`backdrop-filter` used twice** (sheet scrim, toast), the only two surfaces
+  with real content behind them, since the skill flags it as expensive on
+  mobile.
+
+Deliberately skipped from that skill: scrollytelling, custom cursors, WebGL
+backgrounds and 80px+ display type. They target marketing pages, and the same
+skill's own guidance — animation with purpose, mobile performance, no scroll
+hijacking — argues against them inside a webview whose main gesture is drag.
 
 ## Tests
 

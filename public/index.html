@@ -2,51 +2,55 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+    <!-- maximum-scale=5 rather than 1: WCAG 1.4.4 requires zoom up to 500%. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5" />
     <title>Inbox Board</title>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <header class="topbar">
-      <input
-        id="search"
-        class="search"
-        type="search"
-        placeholder="Filter notes…"
-        autocomplete="off"
-        enterkeyhint="search"
-      />
+      <label class="search">
+        <svg class="search__icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+          <circle cx="9" cy="9" r="6" fill="none" stroke="currentColor" stroke-width="2" />
+          <path d="M13.5 13.5 17 17" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+        <input id="search" class="search__input" type="search" placeholder="Filter notes" autocomplete="off" enterkeyhint="search" aria-label="Filter notes" />
+      </label>
     </header>
 
-    <main id="board" class="board" aria-live="polite"></main>
+    <main id="board" class="board"></main>
+
+    <!-- Move announcements for screen readers; drag feedback alone is visual. -->
+    <p id="live" class="visually-hidden" role="status" aria-live="polite"></p>
 
     <form id="capture" class="capture">
-      <textarea
-        id="capture-input"
-        class="capture__input"
-        rows="1"
-        placeholder="New note…"
-        enterkeyhint="done"
-      ></textarea>
-      <button class="capture__submit" type="submit" aria-label="Add note">Add</button>
+      <textarea id="capture-input" class="capture__input" rows="1" placeholder="New note" enterkeyhint="done" aria-label="New note"></textarea>
+      <button class="btn btn--primary capture__submit" type="submit" aria-label="Add note">
+        <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+          <path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
+        </svg>
+      </button>
     </form>
 
     <div id="sheet" class="sheet" hidden>
       <div class="sheet__scrim" data-close></div>
-      <div class="sheet__panel" role="dialog" aria-modal="true" aria-label="Note">
-        <textarea id="sheet-text" class="sheet__text" rows="4"></textarea>
-        <div class="sheet__meta" id="sheet-meta"></div>
-        <div class="sheet__moves" id="sheet-moves"></div>
+      <div class="sheet__panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <div class="sheet__grabber" aria-hidden="true"></div>
+        <h2 id="sheet-title" class="visually-hidden">Edit note</h2>
+        <textarea id="sheet-text" class="sheet__text" rows="4" aria-label="Note text"></textarea>
+        <p class="sheet__meta" id="sheet-meta"></p>
+        <div class="sheet__moves" id="sheet-moves" role="group" aria-label="Move to column"></div>
         <div class="sheet__actions">
-          <button class="btn btn--ghost" type="button" data-close>Close</button>
           <button class="btn btn--danger" type="button" id="sheet-delete">Delete</button>
-          <button class="btn" type="button" id="sheet-save">Save</button>
+          <span class="sheet__spacer"></span>
+          <button class="btn btn--ghost" type="button" data-close>Cancel</button>
+          <button class="btn btn--primary" type="button" id="sheet-save">Save</button>
         </div>
       </div>
     </div>
 
-    <div id="toast" class="toast" hidden></div>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <script type="module" src="./app.js"></script>
   </body>
